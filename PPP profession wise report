@@ -1,0 +1,43 @@
+
+
+SELECT ROW_NUMBER() OVER(ORDER BY S.Id) SL, P.ProjectName,MOS.ModeOfSaleName Mode,FORMAT(S.SaleDate,'dd/MMM/yyyy') SaleDate,
+S.FileNo,CI.ClientName,ISNULL(PP.ProfessionName,'') ProfessionName,CI.MobileNoForSMS PhoneNo,
+ISNULL(CI.PresentAddress,'') PresentAddress,U.UnitName SalesUnit,SP.ExecutiveName SalesPerson,
+S.TotalSize Area,((S.PricePerSft*S.TotalSize)-S.Discount) TotalValue,ISNULL(COL.CollectionAmount,0.00) PaidAmount,
+ISNULL(RG.RegistrationCollectionAmount,0.00) RegistrationAmount,RG.RegistrationPaidDate,RS.RegistraionStatus,RS.RegistrationCompleteDate
+,D.StatusName FileStatus,CASE WHEN F.Id IS NULL THEN '' ELSE FORMAT(F.CancelDate,'dd/MM/yyyy') END CancelDate
+FROM SaleDetails S
+INNER JOIN ClientInformation CI ON CI.FileNo=S.FileNo AND CI.OrganizationId=S.OrganizationId AND CI.ProjectId=S.ProjectId
+INNER JOIN ProjectInformation P ON P.Id=S.ProjectId
+INNER JOIN ModeOfSale MOS ON MOS.Id=S.ModeOfSaleId
+INNER JOIN OfficeExecutive SP ON SP.Id=S.ExecutiveId
+LEFT JOIN Profession PP ON PP.Id=CI.ProfessionId
+LEFT JOIN ExecutiveUnit U ON U.Id=S.UnitId
+LEFT JOIN (
+	SELECT SUM(C.CollectionAmount) CollectionAmount,C.SaleId
+	FROM Collection C
+	INNER JOIN Installment I ON I.Id=C.InstallmentId AND I.IsActive=1
+	INNER JOIN ModeOfPayment MOP ON MOP.Id=I.ModeOfPaymentId
+	WHERE C.IsActive=1 AND MOP.PaymentGroup IN (1,2,3)
+	GROUP BY C.SaleId
+) COL ON COL.SaleId=S.Id
+LEFT JOIN (
+	SELECT SUM(I.InstallmentAmount) RegistrationAmount,SUM(I.CollectedAmount) RegistrationCollectionAmount,
+	MAX(ISNULL(FORMAT(I.LastCollectionDate,'dd/MM/yyyy'),'')) RegistrationPaidDate,I.SaleId
+	FROM Installment I
+	INNER JOIN ModeOfPayment MOP ON MOP.Id=I.ModeOfPaymentId AND MOP.PaymentGroup =9
+	WHERE I.IsActive=1 
+	GROUP BY  I.SaleId
+) RG ON RG.SaleId=S.Id
+LEFT JOIN (
+	SELECT RP.SaleId,CASE WHEN RS.RegistrationStatus=0 THEN 'Pending' ELSE 'Done' END RegistraionStatus,MAX(RS.RegistrationCompleteDate) RegistrationCompleteDate
+			FROM RegistrationMutationPosession RP
+			INNER JOIN RegistrationStatus RS ON RS.RMPId=RP.Id AND RS.IsActive=1
+			WHERE RP.IsActive=1
+			GROUP BY RP.SaleId,RS.RegistrationStatus
+) RS ON RS.SaleId=S.Id
+LEFT JOIN ClientStatus D ON D.Id=S.FileStatus
+LEFT JOIN FileCancel F ON F.SaleId=S.Id AND F.IsActive=1
+WHERE S.IsActive=1
+
+
